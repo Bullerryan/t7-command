@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="T7 Command">
+  <title>T7 Command Center</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <style>
+    :root {
+      --navy: #0f172a;
+      --navy-2: #1e293b;
+      --amber: #f59e0b;
+      --amber-dk: #d97706;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: rgba(255, 255, 255, 0.14);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh;
+      background: var(--navy); color: var(--text); overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Full-Screen App Frame */
+    #frameWrap {
+      position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh;
+      padding-top: env(safe-area-inset-top);
+      background: var(--navy); display: none;
+    }
+    #appFrame {
+      width: 100%; height: 100%; border: 0; display: block; background: #f1f5f9;
+    }
+
+    /* Boot Splash Overlay (includes 2s escape hatch to Connection Settings) */
+    #splash {
+      position: fixed; inset: 0; z-index: 20; background: var(--navy);
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px; text-align: center; transition: opacity 0.22s ease;
+    }
+    .spinner {
+      width: 36px; height: 36px; border-radius: 50%;
+      border: 3px solid rgba(245, 158, 11, 0.22); border-top-color: var(--amber);
+      animation: spin 0.85s linear infinite; margin-bottom: 14px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .splash-title { font-size: 15px; font-weight: 800; letter-spacing: 0.05em; }
+    .splash-sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; max-width: 300px; }
+    .splash-actions { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
+
+    /* Setup & Icon Generator Card */
+    #setupWrap {
+      position: fixed; inset: 0; z-index: 30; background: var(--navy);
+      display: none; align-items: center; justify-content: center;
+      padding: 18px; overflow-y: auto;
+    }
+    .card {
+      width: 100%; max-width: 460px; background: var(--navy-2);
+      border: 1px solid var(--border); border-radius: 16px;
+      padding: 22px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      margin: auto;
+    }
+    .eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: var(--amber); text-transform: uppercase; }
+    h1 { margin: 5px 0 6px; font-size: 20px; font-weight: 800; }
+    p { margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #cbd5e1; }
+    .field input, .field select {
+      width: 100%; padding: 10px 12px; border-radius: 9px;
+      border: 1px solid var(--border); background: rgba(15, 23, 42, 0.75);
+      color: #fff; font-size: 13.5px; font-family: inherit;
+    }
+    .err-box {
+      display: none; background: rgba(220, 38, 38, 0.18); border: 1px solid rgba(248, 113, 113, 0.45);
+      color: #fca5a5; padding: 9px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 600; margin-bottom: 12px;
+    }
+    .btn-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 14px; border-radius: 9px; border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.08); color: #fff;
+      font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.14); }
+    .btn-amber { background: var(--amber); border-color: var(--amber); color: #0f172a; }
+    .btn-amber:hover { background: var(--amber-dk); }
+    .btn-sm { padding: 6px 11px; font-size: 12px; }
+    details { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }
+    summary { cursor: pointer; font-weight: 700; color: #e2e8f0; }
+    .icon-preview-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+    canvas { border-radius: 12px; border: 1px solid var(--border); width: 64px; height: 64px; background: #0f172a; }
+  </style>
+</head>
+<body>
+
+  <!-- Boot Splash -->
+  <div id="splash">
+    <div class="spinner"></div>
+    <div class="splash-title">T7 COMMAND CENTER</div>
+    <div class="splash-sub" id="splashMsg">Connecting to live workspace...</div>
+    <div class="splash-actions">
+      <button type="button" class="btn btn-sm" onclick="reloadAppFrame()">↻ Reload</button>
+      <button type="button" class="btn btn-sm" onclick="openSetupScreen()">⚙️ Connection Settings</button>
+    </div>
+  </div>
+
+  <!-- First-Time Device Setup (Stored strictly in localStorage) -->
+  <div id="setupWrap">
+    <div class="card">
+      <div class="eyebrow">T7 Construction · S23 Ultra PWA</div>
+      <h1>Connect Command Center</h1>
+      <p>Your Web App URL and Access Key save locally on this device only (nothing sensitive is stored in GitHub).</p>
+
+      <div id="setupErr" class="err-box"></div>
+
+      <div class="field">
+        <label>Apps Script Web App URL (ending in <code>/exec</code>)</label>
+        <input id="inpUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label style="display:flex;justify-content:space-between">
+          <span>Command Center Access Key</span>
+          <span style="cursor:pointer;color:var(--amber)" onclick="toggleKeyVis()">Show / Hide</span>
+        </label>
+        <input id="inpKey" type="password" placeholder="Paste your CC_ACCESS_KEY..." autocomplete="off">
+      </div>
+
+      <div class="btn-row">
+        <button type="button" id="btnCancelSetup" class="btn" style="display:none" onclick="launchSavedSession()">Cancel</button>
+        <button type="button" class="btn" onclick="copyPhoneTransferLink()" title="Copies a #hash link (not sent to server) to open on your phone">📋 Copy Phone Setup Link</button>
+        <button type="button" class="btn btn-amber" onclick="saveAndLaunch()">Save &amp; Launch →</button>
+      </div>
+
+      <!-- Built-in PC Helper to turn T7 Logo into exact 192x192 & 512x512 PWA PNG Icons -->
+      <details>
+        <summary>🛠️ Repo Setup Helper: Generate 192px &amp; 512px Icons from T7 Logo</summary>
+        <p style="margin-top:8px">Drop your T7 Construction logo image below on PC to download square <code>icon-192.png</code> and <code>icon-512.png</code> files padded for Android home screens, then upload both PNGs to your GitHub repo.</p>
+        <div class="field">
+          <label>Icon Tile Style</label>
+          <select id="iconBgMode" onchange="renderIconCanvases()">
+            <option value="navy_card">Dark Navy Tile + Crisp White Logo Plate (Best for Dark Text Logos)</option>
+            <option value="navy">Solid Dark Navy Tile (#0f172a)</option>
+            <option value="white">Clean White Tile (#ffffff)</option>
+          </select>
+        </div>
+        <input id="logoFileInp" type="file" accept="image/*" onchange="onLogoFilePicked(event)" style="font-size:12px;color:#cbd5e1;max-width:100%">
+        <div class="icon-preview-row" id="iconOutRow" style="display:none">
+          <canvas id="cv192" width="192" height="192"></canvas>
+          <canvas id="cv512" width="512" height="512" style="display:none"></canvas>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm btn-amber" onclick="downloadIcon(192)">⬇ icon-192.png</button>
+            <button type="button" class="btn btn-sm btn-amber" onclick="downloadIcon(512)">⬇ icon-512.png</button>
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- Embedded Command Center V1.7 -->
+  <div id="frameWrap">
+    <iframe
+      id="appFrame"
+      allow="clipboard-read *; clipboard-write *; fullscreen *; microphone *"
+      onload="onAppFrameLoad()">
+    </iframe>
+  </div>
+
+  <script>
+    const LS_URL_KEY = 'T7_PWA_EXEC_URL';
+    const LS_ACCESS_KEY = 'T7_PWA_ACCESS_KEY';
+    let frameLoadedOnce = false;
+    let bootMinSplashTimer = null;
+    let frameLoadedFlag = false;
+    let loadedLogoImg = null;
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    function normalizeExecUrl(raw) {
+      return String(raw || '')
+        .trim()
+        .replace(/\/a\/macros\/[^/]+\/s\//i, '/macros/s/')
+        .replace(/\?.*$/, '')
+        .replace(/#.*$/, '');
+    }
+
+    function showSetupError(msg) {
+      const el = document.getElementById('setupErr');
+      el.style.display = msg ? 'block' : 'none';
+      el.textContent = msg || '';
+    }
+
+    function toggleKeyVis() {
+      const inp = document.getElementById('inpKey');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    }
+
+    // Import client-only #hash setup link if opened on phone, then scrub URL bar immediately
+    function checkHashImport() {
+      if (!location.hash || location.hash.length < 6) return;
+      const params = new URLSearchParams(location.hash.slice(1));
+      const u = normalizeExecUrl(params.get('url') || '');
+      const k = String(params.get('key') || '').trim();
+      if (u && k) {
+        try {
+          localStorage.setItem(LS_URL_KEY, u);
+          localStorage.setItem(LS_ACCESS_KEY, k);
+        } catch (_) {}
+        history.replaceState(null, '', location.pathname);
+      }
+    }
+
+    function openSetupScreen() {
+      let savedUrl = '', savedKey = '';
+      try {
+        savedUrl = localStorage.getItem(LS_URL_KEY) || '';
+        savedKey = localStorage.getItem(LS_ACCESS_KEY) || '';
+      } catch (_) {}
+      document.getElementById('inpUrl').value = savedUrl;
+      document.getElementById('inpKey').value = savedKey;
+      document.getElementById('btnCancelSetup').style.display = (savedUrl && savedKey) ? '' : 'none';
+      showSetupError('');
+      document.getElementById('splash').style.display = 'none';
+      document.getElementById('setupWrap').style.display = 'flex';
+    }
+
+    function saveAndLaunch() {
+      const cleanUrl = normalizeExecUrl(document.getElementById('inpUrl').value);
+      const cleanKey = String(document.getElementById('inpKey').value || '').trim();
+
+      if (!cleanUrl || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/i.test(cleanUrl)) {
+        showSetupError('Paste your deployed Apps Script Web App URL ending in /exec (not /edit).');
+        return;
+      }
+      if (!cleanKey || cleanKey.length < 8) {
+        showSetupError('Enter your Command Center Access Key (at least 8 characters).');
+        return;
+      }
+
+      try {
+        localStorage.setItem(LS_URL_KEY, cleanUrl);
+        localStorage.setItem(LS_ACCESS_KEY, cleanKey);
+      } catch (err) {
+        showSetupError('Browser storage blocked: ' + err.message);
+        return;
+      }
+      showSetupError('');
+      launchSavedSession(true);
+    }
+
+    function copyPhoneTransferLink() {
+      const cleanUrl = normalizeExecUrl(document.getElementById('inpUrl').value);
+      const cleanKey = String(document.getElementById('inpKey').value || '').trim();
+      if (!cleanUrl || !cleanKey) {
+        showSetupError('Fill in both the /exec URL and Access Key above first.');
+        return;
+      }
+      const base = location.origin + location.pathname;
+      const magic = `${base}#url=${encodeURIComponent(cleanUrl)}&key=${encodeURIComponent(cleanKey)}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(magic).then(() => {
+          alert('Setup link copied! Send it to your S23 Ultra (e.g., via Quo/Keep), open it once in Chrome, and it will save locally and scrub the URL.');
+        });
+      } else {
+        prompt('Copy this one-time setup link to open on your phone:', magic);
+      }
+    }
+
+    function launchSavedSession(forceReload) {
+      let savedUrl = '', savedKey = '';
+      try {
+        savedUrl = normalizeExecUrl(localStorage.getItem(LS_URL_KEY) || '');
+        savedKey = String(localStorage.getItem(LS_ACCESS_KEY) || '').trim();
+      } catch (_) {}
+
+      if (!savedUrl || !savedKey) {
+        openSetupScreen();
+        return;
+      }
+
+      document.getElementById('setupWrap').style.display = 'none';
+      document.getElementById('frameWrap').style.display = 'block';
+
+      if (!frameLoadedOnce || forceReload) {
+        const splash = document.getElementById('splash');
+        splash.style.opacity = '1';
+        splash.style.display = 'flex';
+        document.getElementById('splashMsg').textContent = 'Connecting to live workspace...';
+
+        frameLoadedFlag = false;
+        let minTimeDone = false;
+        clearTimeout(bootMinSplashTimer);
+        bootMinSplashTimer = setTimeout(() => {
+          minTimeDone = true;
+          if (frameLoadedFlag) hideSplashSmooth();
+        }, 1400);
+        window.__checkSplashDone = () => {
+          if (minTimeDone && frameLoadedFlag) hideSplashSmooth();
+        };
+
+        const targetSrc = `${savedUrl}?key=${encodeURIComponent(savedKey)}&embed=1`;
+        document.getElementById('appFrame').src = targetSrc;
+        frameLoadedOnce = true;
+      }
+    }
+
+    function onAppFrameLoad() {
+      const frame = document.getElementById('appFrame');
+      if (!frame.getAttribute('src')) return;
+      frameLoadedFlag = true;
+      if (typeof window.__checkSplashDone === 'function') window.__checkSplashDone();
+    }
+
+    function hideSplashSmooth() {
+      const splash = document.getElementById('splash');
+      splash.style.opacity = '0';
+      setTimeout(() => { splash.style.display = 'none'; }, 220);
+    }
+
+    function reloadAppFrame() {
+      launchSavedSession(true);
+    }
+
+    // Built-in Logo -> PWA Icon Resizer (192x192 & 512x512)
+    function onLogoFilePicked(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+          loadedLogoImg = img;
+          document.getElementById('iconOutRow').style.display = 'flex';
+          renderIconCanvases();
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function drawSingleIconCanvas(canvasId, size) {
+      if (!loadedLogoImg) return;
+      const cv = document.getElementById(canvasId);
+      const ctx = cv.getContext('2d');
+      const mode = document.getElementById('iconBgMode').value;
+
+      ctx.clearRect(0, 0, size, size);
+      ctx.fillStyle = mode === 'white' ? '#ffffff' : '#0f172a';
+      ctx.fillRect(0, 0, size, size);
+
+      // Amber accent stripe near bottom (inside safe zone)
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(0, Math.round(size * 0.92), size, Math.round(size * 0.08));
+
+      const pad = Math.round(size * 0.14); // 72% maskable safe zone
+      const boxW = size - pad * 2;
+      const boxH = size - pad * 2 - Math.round(size * 0.04);
+
+      if (mode === 'navy_card') {
+        const r = Math.round(size * 0.08);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.roundRect(pad, pad, boxW, boxH, r);
+        ctx.fill();
+      }
+
+      const innerPad = mode === 'navy_card' ? Math.round(size * 0.05) : 0;
+      const maxW = boxW - innerPad * 2;
+      const maxH = boxH - innerPad * 2;
+      const scale = Math.min(maxW / loadedLogoImg.width, maxH / loadedLogoImg.height);
+      const drawW = loadedLogoImg.width * scale;
+      const drawH = loadedLogoImg.height * scale;
+      const dx = pad + innerPad + (maxW - drawW) / 2;
+      const dy = pad + innerPad + (maxH - drawH) / 2;
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(loadedLogoImg, dx, dy, drawW, drawH);
+    }
+
+    function renderIconCanvases() {
+      drawSingleIconCanvas('cv192', 192);
+      drawSingleIconCanvas('cv512', 512);
+    }
+
+    function downloadIcon(size) {
+      const cv = document.getElementById('cv' + size);
+      const a = document.createElement('a');
+      a.href = cv.toDataURL('image/png');
+      a.download = `icon-${size}.png`;
+      a.click();
+    }
+
+    // Boot
+    checkHashImport();
+    if (new URLSearchParams(location.search).get('setup') === '1') {
+      openSetupScreen();
+    } else {
+      launchSavedSession(false);
+    }
+  </script>
+</body>
+</html>
