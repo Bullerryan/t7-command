@@ -188,12 +188,17 @@
       });
     }
 
-    function normalizeExecUrl(raw) {
-      return String(raw || '')
+   function normalizeExecUrl(raw) {
+      const cleaned = String(raw || '')
         .trim()
-        .replace(/\/a\/macros\/[^/]+\/s\//i, '/macros/s/')
         .replace(/\?.*$/, '')
         .replace(/#.*$/, '');
+      // Extract deployment ID from any Apps Script /exec URL format and force /a/*/ for Android Chrome multi-account safety
+      const match = cleaned.match(/https:\/\/script\.google\.com\/(?:a\/[^/]+\/|a\/macros\/[^/]+\/|macros\/(?:u\/\d+\/)?)?s\/([^/]+)\/exec/i);
+      if (match && match[1]) {
+        return `https://script.google.com/a/*/macros/s/${match[1]}/exec`;
+      }
+      return cleaned;
     }
 
     function showSetupError(msg) {
@@ -240,10 +245,11 @@
       const cleanUrl = normalizeExecUrl(document.getElementById('inpUrl').value);
       const cleanKey = String(document.getElementById('inpKey').value || '').trim();
 
-      if (!cleanUrl || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/i.test(cleanUrl)) {
+    if (!cleanUrl || !/^https:\/\/script\.google\.com\/(?:a\/\*\/)?macros\/s\/[^/]+\/exec$/i.test(cleanUrl)) {
         showSetupError('Paste your deployed Apps Script Web App URL ending in /exec (not /edit).');
         return;
       }
+      
       if (!cleanKey || cleanKey.length < 8) {
         showSetupError('Enter your Command Center Access Key (at least 8 characters).');
         return;
