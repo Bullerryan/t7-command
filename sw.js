@@ -1,4 +1,4 @@
-const CACHE_NAME = 't7-cc-shell-v1.7.1';
+const CACHE_NAME = 't7-cc-shell-v1.7.2';
 const SHELL_ASSETS = [
   './',
   './index.html',
