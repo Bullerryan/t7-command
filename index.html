@@ -29,8 +29,6 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       -webkit-tap-highlight-color: transparent;
     }
-
-    /* Full-Screen App Frame */
     #frameWrap {
       position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh;
       padding-top: env(safe-area-inset-top);
@@ -39,8 +37,6 @@
     #appFrame {
       width: 100%; height: 100%; border: 0; display: block; background: #f1f5f9;
     }
-
-    /* Boot Splash Overlay (includes 2s escape hatch to Connection Settings) */
     #splash {
       position: fixed; inset: 0; z-index: 20; background: var(--navy);
       display: none; flex-direction: column; align-items: center; justify-content: center;
@@ -55,8 +51,6 @@
     .splash-title { font-size: 15px; font-weight: 800; letter-spacing: 0.05em; }
     .splash-sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; max-width: 300px; }
     .splash-actions { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
-
-    /* Setup & Icon Generator Card */
     #setupWrap {
       position: fixed; inset: 0; z-index: 30; background: var(--navy);
       display: none; align-items: center; justify-content: center;
@@ -101,7 +95,6 @@
 </head>
 <body>
 
-  <!-- Boot Splash -->
   <div id="splash">
     <div class="spinner"></div>
     <div class="splash-title">T7 COMMAND CENTER</div>
@@ -112,7 +105,6 @@
     </div>
   </div>
 
-  <!-- First-Time Device Setup (Stored strictly in localStorage) -->
   <div id="setupWrap">
     <div class="card">
       <div class="eyebrow">T7 Construction · S23 Ultra PWA</div>
@@ -135,12 +127,11 @@
       </div>
 
       <div class="btn-row">
-        <button type="button" id="btnCancelSetup" class="btn" style="display:none" onclick="launchSavedSession()">Cancel</button>
+        <button type="button" id="btnCancelSetup" class="btn" style="display:none" onclick="launchSavedSession(false)">Cancel</button>
         <button type="button" class="btn" onclick="copyPhoneTransferLink()" title="Copies a #hash link (not sent to server) to open on your phone">📋 Copy Phone Setup Link</button>
         <button type="button" class="btn btn-amber" onclick="saveAndLaunch()">Save &amp; Launch →</button>
       </div>
 
-      <!-- Built-in PC Helper to turn T7 Logo into exact 192x192 & 512x512 PWA PNG Icons -->
       <details>
         <summary>🛠️ Repo Setup Helper: Generate 192px &amp; 512px Icons from T7 Logo</summary>
         <p style="margin-top:8px">Drop your T7 Construction logo image below on PC to download square <code>icon-192.png</code> and <code>icon-512.png</code> files padded for Android home screens, then upload both PNGs to your GitHub repo.</p>
@@ -165,7 +156,6 @@
     </div>
   </div>
 
-  <!-- Embedded Command Center V1.7 -->
   <div id="frameWrap">
     <iframe
       id="appFrame"
@@ -188,12 +178,12 @@
       });
     }
 
-   function normalizeExecUrl(raw) {
+    function normalizeExecUrl(raw) {
       const cleaned = String(raw || '')
         .trim()
         .replace(/\?.*$/, '')
         .replace(/#.*$/, '');
-      // Extract deployment ID from any Apps Script /exec URL format and force /a/*/ for Android Chrome multi-account safety
+      // Force /a/*/macros/s/{ID}/exec so Android Chrome multi-account login does not break iframe loads
       const match = cleaned.match(/https:\/\/script\.google\.com\/(?:a\/[^/]+\/|a\/macros\/[^/]+\/|macros\/(?:u\/\d+\/)?)?s\/([^/]+)\/exec/i);
       if (match && match[1]) {
         return `https://script.google.com/a/*/macros/s/${match[1]}/exec`;
@@ -212,7 +202,6 @@
       inp.type = inp.type === 'password' ? 'text' : 'password';
     }
 
-    // Import client-only #hash setup link if opened on phone, then scrub URL bar immediately
     function checkHashImport() {
       if (!location.hash || location.hash.length < 6) return;
       const params = new URLSearchParams(location.hash.slice(1));
@@ -245,11 +234,10 @@
       const cleanUrl = normalizeExecUrl(document.getElementById('inpUrl').value);
       const cleanKey = String(document.getElementById('inpKey').value || '').trim();
 
-    if (!cleanUrl || !/^https:\/\/script\.google\.com\/(?:a\/\*\/)?macros\/s\/[^/]+\/exec$/i.test(cleanUrl)) {
+      if (!cleanUrl || !/^https:\/\/script\.google\.com\/(?:a\/\*\/)?macros\/s\/[^/]+\/exec$/i.test(cleanUrl)) {
         showSetupError('Paste your deployed Apps Script Web App URL ending in /exec (not /edit).');
         return;
       }
-      
       if (!cleanKey || cleanKey.length < 8) {
         showSetupError('Enter your Command Center Access Key (at least 8 characters).');
         return;
@@ -277,7 +265,7 @@
       const magic = `${base}#url=${encodeURIComponent(cleanUrl)}&key=${encodeURIComponent(cleanKey)}`;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(magic).then(() => {
-          alert('Setup link copied! Send it to your S23 Ultra (e.g., via Quo/Keep), open it once in Chrome, and it will save locally and scrub the URL.');
+          alert('Setup link copied! Open it once in Chrome on your S23 Ultra and it will save locally and clear the URL.');
         });
       } else {
         prompt('Copy this one-time setup link to open on your phone:', magic);
@@ -289,6 +277,8 @@
       try {
         savedUrl = normalizeExecUrl(localStorage.getItem(LS_URL_KEY) || '');
         savedKey = String(localStorage.getItem(LS_ACCESS_KEY) || '').trim();
+        // Auto-upgrade any older /macros/s/ value stored on device to /a/*/macros/s/
+        if (savedUrl) localStorage.setItem(LS_URL_KEY, savedUrl);
       } catch (_) {}
 
       if (!savedUrl || !savedKey) {
@@ -339,7 +329,6 @@
       launchSavedSession(true);
     }
 
-    // Built-in Logo -> PWA Icon Resizer (192x192 & 512x512)
     function onLogoFilePicked(ev) {
       const file = ev.target.files && ev.target.files[0];
       if (!file) return;
@@ -366,11 +355,10 @@
       ctx.fillStyle = mode === 'white' ? '#ffffff' : '#0f172a';
       ctx.fillRect(0, 0, size, size);
 
-      // Amber accent stripe near bottom (inside safe zone)
       ctx.fillStyle = '#f59e0b';
       ctx.fillRect(0, Math.round(size * 0.92), size, Math.round(size * 0.08));
 
-      const pad = Math.round(size * 0.14); // 72% maskable safe zone
+      const pad = Math.round(size * 0.14);
       const boxW = size - pad * 2;
       const boxH = size - pad * 2 - Math.round(size * 0.04);
 
@@ -409,7 +397,6 @@
       a.click();
     }
 
-    // Boot
     checkHashImport();
     if (new URLSearchParams(location.search).get('setup') === '1') {
       openSetupScreen();
