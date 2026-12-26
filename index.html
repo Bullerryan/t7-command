@@ -107,7 +107,7 @@
 
   <div id="setupWrap">
     <div class="card">
-      <div class="eyebrow">T7 Construction · S23 Ultra PWA</div>
+      <div class="eyebrow">T7 Construction · S23 Ultra PWA (v1.7.2)</div>
       <h1>Connect Command Center</h1>
       <p>Your Web App URL and Access Key save locally on this device only (nothing sensitive is stored in GitHub).</p>
 
@@ -156,9 +156,11 @@
     </div>
   </div>
 
+  <!-- credentialless loads the Apps Script iframe cleanly like Incognito (zero Google cookie collisions) -->
   <div id="frameWrap">
     <iframe
       id="appFrame"
+      credentialless
       allow="clipboard-read *; clipboard-write *; fullscreen *; microphone *"
       onload="onAppFrameLoad()">
     </iframe>
@@ -174,7 +176,9 @@
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker.register('./sw.js').then(reg => {
+          reg.update().catch(() => {});
+        }).catch(() => {});
       });
     }
 
@@ -183,10 +187,10 @@
         .trim()
         .replace(/\?.*$/, '')
         .replace(/#.*$/, '');
-      // Force /a/*/macros/s/{ID}/exec so Android Chrome multi-account login does not break iframe loads
-      const match = cleaned.match(/https:\/\/script\.google\.com\/(?:a\/[^/]+\/|a\/macros\/[^/]+\/|macros\/(?:u\/\d+\/)?)?s\/([^/]+)\/exec/i);
+      // Extract the deployment ID from any Apps Script URL variant and use the clean /macros/s/{ID}/exec path
+      const match = cleaned.match(/\/s\/([A-Za-z0-9_-]{20,})\/exec$/i);
       if (match && match[1]) {
-        return `https://script.google.com/a/*/macros/s/${match[1]}/exec`;
+        return `https://script.google.com/macros/s/${match[1]}/exec`;
       }
       return cleaned;
     }
@@ -234,7 +238,7 @@
       const cleanUrl = normalizeExecUrl(document.getElementById('inpUrl').value);
       const cleanKey = String(document.getElementById('inpKey').value || '').trim();
 
-      if (!cleanUrl || !/^https:\/\/script\.google\.com\/(?:a\/\*\/)?macros\/s\/[^/]+\/exec$/i.test(cleanUrl)) {
+      if (!cleanUrl || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/i.test(cleanUrl)) {
         showSetupError('Paste your deployed Apps Script Web App URL ending in /exec (not /edit).');
         return;
       }
@@ -277,7 +281,6 @@
       try {
         savedUrl = normalizeExecUrl(localStorage.getItem(LS_URL_KEY) || '');
         savedKey = String(localStorage.getItem(LS_ACCESS_KEY) || '').trim();
-        // Auto-upgrade any older /macros/s/ value stored on device to /a/*/macros/s/
         if (savedUrl) localStorage.setItem(LS_URL_KEY, savedUrl);
       } catch (_) {}
 
@@ -301,13 +304,14 @@
         bootMinSplashTimer = setTimeout(() => {
           minTimeDone = true;
           if (frameLoadedFlag) hideSplashSmooth();
-        }, 1400);
+        }, 1200);
         window.__checkSplashDone = () => {
           if (minTimeDone && frameLoadedFlag) hideSplashSmooth();
         };
 
-        const targetSrc = `${savedUrl}?key=${encodeURIComponent(savedKey)}&embed=1`;
-        document.getElementById('appFrame').src = targetSrc;
+        const frame = document.getElementById('appFrame');
+        frame.credentialless = true;
+        frame.src = `${savedUrl}?key=${encodeURIComponent(savedKey)}&embed=1`;
         frameLoadedOnce = true;
       }
     }
