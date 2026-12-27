@@ -2,193 +2,150 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <title>T7 Command Center</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
-  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="T7 Command">
-  <title>T7 Command Center</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <style>
-    :root {
-      --navy: #0f172a;
-      --navy-2: #1e293b;
-      --amber: #f59e0b;
-      --amber-dk: #d97706;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --border: rgba(255, 255, 255, 0.14);
-    }
     * { box-sizing: border-box; }
     html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh;
-      background: var(--navy); color: var(--text); overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      -webkit-tap-highlight-color: transparent;
-    }
-    #frameWrap {
-      position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh;
-      padding-top: env(safe-area-inset-top);
-      background: var(--navy); display: none;
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #0f172a; color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
     }
     #appFrame {
-      width: 100%; height: 100%; border: 0; display: block; background: #f1f5f9;
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      border: 0; background: #f1f5f9; display: none;
     }
-    #splash {
-      position: fixed; inset: 0; z-index: 20; background: var(--navy);
-      display: none; flex-direction: column; align-items: center; justify-content: center;
-      padding: 24px; text-align: center; transition: opacity 0.22s ease;
+    #appFrame.ready { display: block; }
+
+    #bootSplash {
+      position: fixed; inset: 0; z-index: 50;
+      background: #0f172a; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 12px;
+      transition: opacity 0.22s ease;
     }
-    .spinner {
-      width: 36px; height: 36px; border-radius: 50%;
-      border: 3px solid rgba(245, 158, 11, 0.22); border-top-color: var(--amber);
-      animation: spin 0.85s linear infinite; margin-bottom: 14px;
+    #bootSplash.hidden { opacity: 0; pointer-events: none; }
+    .splash-mark {
+      width: 54px; height: 54px; border-radius: 14px;
+      background: #d4a017; color: #0f1e36; font-weight: 900; font-size: 22px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 10px 28px rgba(212,160,23,0.28);
+    }
+    .splash-ring {
+      width: 24px; height: 24px; border-radius: 50%;
+      border: 3px solid rgba(255,255,255,0.16); border-top-color: #d4a017;
+      animation: spin 0.75s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .splash-title { font-size: 15px; font-weight: 800; letter-spacing: 0.05em; }
-    .splash-sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; max-width: 300px; }
-    .splash-actions { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
-    #setupWrap {
-      position: fixed; inset: 0; z-index: 30; background: var(--navy);
+    .splash-gear {
+      margin-top: 8px; background: rgba(255,255,255,0.08);
+      color: #cbd5e1; border: 1px solid rgba(255,255,255,0.15);
+      padding: 6px 12px; border-radius: 8px; font-size: 12px; cursor: pointer;
+    }
+
+    #setupScreen {
+      position: fixed; inset: 0; z-index: 60;
+      background: #0f172a; overflow-y: auto; padding: 20px 16px;
       display: none; align-items: center; justify-content: center;
-      padding: 18px; overflow-y: auto;
     }
-    .card {
-      width: 100%; max-width: 460px; background: var(--navy-2);
-      border: 1px solid var(--border); border-radius: 16px;
-      padding: 22px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-      margin: auto;
+    #setupScreen.open { display: flex; }
+    .setup-card {
+      width: min(460px, 100%); background: #1e293b;
+      border: 1px solid rgba(255,255,255,0.1); border-top: 4px solid #d4a017;
+      border-radius: 16px; padding: 22px; box-shadow: 0 22px 50px rgba(0,0,0,0.45);
     }
-    .eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: var(--amber); text-transform: uppercase; }
-    h1 { margin: 5px 0 6px; font-size: 20px; font-weight: 800; }
-    p { margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.45; }
-    .field { margin-bottom: 12px; }
-    .field label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #cbd5e1; }
-    .field input, .field select {
+    .ver-pill {
+      display: inline-block; font-size: 10.5px; font-weight: 800;
+      letter-spacing: 0.6px; color: #fbbf24; background: rgba(212,160,23,0.16);
+      border: 1px solid rgba(212,160,23,0.4); padding: 3px 8px; border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    label.fld { display: block; font-size: 12px; font-weight: 700; color: #cbd5e1; margin: 12px 0 5px; }
+    input.inp {
       width: 100%; padding: 10px 12px; border-radius: 9px;
-      border: 1px solid var(--border); background: rgba(15, 23, 42, 0.75);
-      color: #fff; font-size: 13.5px; font-family: inherit;
+      border: 1px solid #334155; background: #0f172a; color: #ffffff; font-size: 13.5px;
+    }
+    .btn-gold {
+      width: 100%; margin-top: 14px; padding: 11px 14px; border-radius: 9px;
+      border: none; background: #d4a017; color: #0f1e36; font-weight: 900;
+      font-size: 14px; cursor: pointer;
+    }
+    .btn-sec {
+      width: 100%; margin-top: 8px; padding: 9px 12px; border-radius: 9px;
+      border: 1px solid #334155; background: rgba(255,255,255,0.05);
+      color: #e2e8f0; font-weight: 700; font-size: 12.5px; cursor: pointer;
     }
     .err-box {
-      display: none; background: rgba(220, 38, 38, 0.18); border: 1px solid rgba(248, 113, 113, 0.45);
-      color: #fca5a5; padding: 9px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 600; margin-bottom: 12px;
+      display: none; margin-top: 10px; padding: 8px 11px; border-radius: 8px;
+      background: #7f1d1d; color: #fecaca; font-size: 12px;
     }
-    .btn-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px; }
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      padding: 9px 14px; border-radius: 9px; border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.08); color: #fff;
-      font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: none;
-    }
-    .btn:hover { background: rgba(255, 255, 255, 0.14); }
-    .btn-amber { background: var(--amber); border-color: var(--amber); color: #0f172a; }
-    .btn-amber:hover { background: var(--amber-dk); }
-    .btn-sm { padding: 6px 11px; font-size: 12px; }
-    details { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }
-    summary { cursor: pointer; font-weight: 700; color: #e2e8f0; }
-    .icon-preview-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
-    canvas { border-radius: 12px; border: 1px solid var(--border); width: 64px; height: 64px; background: #0f172a; }
   </style>
 </head>
 <body>
-
-  <div id="splash">
-    <div class="spinner"></div>
-    <div class="splash-title">T7 COMMAND CENTER</div>
-    <div class="splash-sub" id="splashMsg">Connecting to live workspace...</div>
-    <div class="splash-actions">
-      <button type="button" class="btn btn-sm" onclick="reloadAppFrame()">↻ Reload</button>
-      <button type="button" class="btn btn-sm" onclick="openSetupScreen()">⚙️ Connection Settings</button>
-    </div>
+  <div id="bootSplash">
+    <div class="splash-mark">T7</div>
+    <div style="font-weight:800;font-size:15px">T7 Command Center</div>
+    <div class="splash-ring"></div>
+    <div id="bootSubText" style="font-size:11.5px;color:#94a3b8">Connecting securely… (v1.7.3)</div>
+    <button class="splash-gear" onclick="openSetupScreen()">⚙️ Connection Settings</button>
   </div>
 
-  <div id="setupWrap">
-    <div class="card">
-      <div class="eyebrow">T7 Construction · S23 Ultra PWA (v1.7.2)</div>
-      <h1>Connect Command Center</h1>
-      <p>Your Web App URL and Access Key save locally on this device only (nothing sensitive is stored in GitHub).</p>
+  <div id="setupScreen">
+    <div class="setup-card">
+      <div class="ver-pill">T7 CONSTRUCTION · S23 ULTRA &amp; PC PWA (V1.7.3)</div>
+      <h2 style="margin:0 0 6px;font-size:19px">Connect T7 Command Center</h2>
+      <p style="margin:0 0 10px;font-size:12.5px;color:#94a3b8;line-height:1.45">
+        Your Web App <code>/exec</code> URL and <code>CC_ACCESS_KEY</code> stay saved locally on this device (never stored on GitHub).
+      </p>
 
       <div id="setupErr" class="err-box"></div>
 
-      <div class="field">
-        <label>Apps Script Web App URL (ending in <code>/exec</code>)</label>
-        <input id="inpUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
-      </div>
+      <label class="fld">Apps Script Web App URL (ending in <code>/exec</code>)</label>
+      <input id="execUrlInp" class="inp" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
 
-      <div class="field">
-        <label style="display:flex;justify-content:space-between">
-          <span>Command Center Access Key</span>
-          <span style="cursor:pointer;color:var(--amber)" onclick="toggleKeyVis()">Show / Hide</span>
-        </label>
-        <input id="inpKey" type="password" placeholder="Paste your CC_ACCESS_KEY..." autocomplete="off">
-      </div>
+      <label class="fld">Device Access Key (<code>CC_ACCESS_KEY</code>)</label>
+      <input id="accessKeyInp" class="inp" type="password" placeholder="Paste your T7 Access Key…" autocomplete="off">
 
-      <div class="btn-row">
-        <button type="button" id="btnCancelSetup" class="btn" style="display:none" onclick="launchSavedSession(false)">Cancel</button>
-        <button type="button" class="btn" onclick="copyPhoneTransferLink()" title="Copies a #hash link (not sent to server) to open on your phone">📋 Copy Phone Setup Link</button>
-        <button type="button" class="btn btn-amber" onclick="saveAndLaunch()">Save &amp; Launch →</button>
-      </div>
-
-      <details>
-        <summary>🛠️ Repo Setup Helper: Generate 192px &amp; 512px Icons from T7 Logo</summary>
-        <p style="margin-top:8px">Drop your T7 Construction logo image below on PC to download square <code>icon-192.png</code> and <code>icon-512.png</code> files padded for Android home screens, then upload both PNGs to your GitHub repo.</p>
-        <div class="field">
-          <label>Icon Tile Style</label>
-          <select id="iconBgMode" onchange="renderIconCanvases()">
-            <option value="navy_card">Dark Navy Tile + Crisp White Logo Plate (Best for Dark Text Logos)</option>
-            <option value="navy">Solid Dark Navy Tile (#0f172a)</option>
-            <option value="white">Clean White Tile (#ffffff)</option>
-          </select>
-        </div>
-        <input id="logoFileInp" type="file" accept="image/*" onchange="onLogoFilePicked(event)" style="font-size:12px;color:#cbd5e1;max-width:100%">
-        <div class="icon-preview-row" id="iconOutRow" style="display:none">
-          <canvas id="cv192" width="192" height="192"></canvas>
-          <canvas id="cv512" width="512" height="512" style="display:none"></canvas>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="btn btn-sm btn-amber" onclick="downloadIcon(192)">⬇ icon-192.png</button>
-            <button type="button" class="btn btn-sm btn-amber" onclick="downloadIcon(512)">⬇ icon-512.png</button>
-          </div>
-        </div>
-      </details>
+      <button class="btn-gold" onclick="saveAndLaunch()">Save &amp; Launch →</button>
+      <button class="btn-sec" onclick="copyPhoneSetupLink()">📋 Copy One-Tap Phone Setup Link</button>
     </div>
   </div>
 
-  <!-- credentialless loads the Apps Script iframe cleanly like Incognito (zero Google cookie collisions) -->
-  <div id="frameWrap">
-    <iframe
-      id="appFrame"
-      credentialless
-      allow="clipboard-read *; clipboard-write *; fullscreen *; microphone *"
-      onload="onAppFrameLoad()">
-    </iframe>
-  </div>
+  <iframe
+    id="appFrame"
+    credentialless
+    allow="clipboard-read *; clipboard-write *; fullscreen *"
+    onload="onAppFrameLoaded()">
+  </iframe>
 
   <script>
-    const LS_URL_KEY = 'T7_PWA_EXEC_URL';
-    const LS_ACCESS_KEY = 'T7_PWA_ACCESS_KEY';
-    let frameLoadedOnce = false;
-    let bootMinSplashTimer = null;
-    let frameLoadedFlag = false;
-    let loadedLogoImg = null;
+    const URL_KEYS = ['t7cc_exec_url', 'T7CC_EXEC_URL', 't7_exec_url'];
+    const AUTH_KEYS = ['t7cc_access_key', 'T7CC_ACCESS_KEY', 'T7CC_DEVICE_KEY', 't7_access_key'];
+    const DEEP_LINK_PARAMS = ['view', 'job', 'tab', 'full', 'builder', 'safe', 'dropPhotos'];
 
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').then(reg => {
-          reg.update().catch(() => {});
-        }).catch(() => {});
-      });
+    function readFirstStorage(keys) {
+      for (let i = 0; i < keys.length; i++) {
+        try {
+          const v = localStorage.getItem(keys[i]);
+          if (v && v.trim()) return v.trim();
+        } catch (_) {}
+      }
+      return '';
+    }
+
+    function writeStorageAll(keys, val) {
+      keys.forEach(k => { try { localStorage.setItem(k, val); } catch (_) {} });
     }
 
     function normalizeExecUrl(raw) {
-      const cleaned = String(raw || '')
-        .trim()
-        .replace(/\?.*$/, '')
-        .replace(/#.*$/, '');
-      // Extract the deployment ID from any Apps Script URL variant and use the clean /macros/s/{ID}/exec path
-      const match = cleaned.match(/\/s\/([A-Za-z0-9_-]{20,})\/exec$/i);
+      const cleaned = String(raw || '').trim().replace(/\?.*$/, '').replace(/#.*$/, '');
+      const match = cleaned.match(/https:\/\/script\.google\.com\/(?:a\/[^/]+\/|a\/macros\/[^/]+\/|macros\/(?:u\/\d+\/)?)?s\/([^/]+)\/exec/i);
       if (match && match[1]) {
         return `https://script.google.com/macros/s/${match[1]}/exec`;
       }
@@ -197,216 +154,185 @@
 
     function showSetupError(msg) {
       const el = document.getElementById('setupErr');
+      el.textContent = msg;
       el.style.display = msg ? 'block' : 'none';
-      el.textContent = msg || '';
-    }
-
-    function toggleKeyVis() {
-      const inp = document.getElementById('inpKey');
-      inp.type = inp.type === 'password' ? 'text' : 'password';
-    }
-
-    function checkHashImport() {
-      if (!location.hash || location.hash.length < 6) return;
-      const params = new URLSearchParams(location.hash.slice(1));
-      const u = normalizeExecUrl(params.get('url') || '');
-      const k = String(params.get('key') || '').trim();
-      if (u && k) {
-        try {
-          localStorage.setItem(LS_URL_KEY, u);
-          localStorage.setItem(LS_ACCESS_KEY, k);
-        } catch (_) {}
-        history.replaceState(null, '', location.pathname);
-      }
     }
 
     function openSetupScreen() {
-      let savedUrl = '', savedKey = '';
-      try {
-        savedUrl = localStorage.getItem(LS_URL_KEY) || '';
-        savedKey = localStorage.getItem(LS_ACCESS_KEY) || '';
-      } catch (_) {}
-      document.getElementById('inpUrl').value = savedUrl;
-      document.getElementById('inpKey').value = savedKey;
-      document.getElementById('btnCancelSetup').style.display = (savedUrl && savedKey) ? '' : 'none';
+      document.getElementById('execUrlInp').value = readFirstStorage(URL_KEYS);
+      document.getElementById('accessKeyInp').value = readFirstStorage(AUTH_KEYS);
       showSetupError('');
-      document.getElementById('splash').style.display = 'none';
-      document.getElementById('setupWrap').style.display = 'flex';
+      document.getElementById('setupScreen').classList.add('open');
     }
 
     function saveAndLaunch() {
-      const cleanUrl = normalizeExecUrl(document.getElementById('inpUrl').value);
-      const cleanKey = String(document.getElementById('inpKey').value || '').trim();
+      const cleanUrl = normalizeExecUrl(document.getElementById('execUrlInp').value);
+      const cleanKey = String(document.getElementById('accessKeyInp').value || '').trim();
 
       if (!cleanUrl || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/i.test(cleanUrl)) {
-        showSetupError('Paste your deployed Apps Script Web App URL ending in /exec (not /edit).');
+        showSetupError('Paste your deployed Apps Script Web App URL ending in /exec.');
         return;
       }
-      if (!cleanKey || cleanKey.length < 8) {
-        showSetupError('Enter your Command Center Access Key (at least 8 characters).');
+      if (!cleanKey || cleanKey.length < 6) {
+        showSetupError('Paste your CC_ACCESS_KEY (minimum 6 characters).');
         return;
       }
 
-      try {
-        localStorage.setItem(LS_URL_KEY, cleanUrl);
-        localStorage.setItem(LS_ACCESS_KEY, cleanKey);
-      } catch (err) {
-        showSetupError('Browser storage blocked: ' + err.message);
-        return;
-      }
-      showSetupError('');
-      launchSavedSession(true);
+      writeStorageAll(URL_KEYS, cleanUrl);
+      writeStorageAll(AUTH_KEYS, cleanKey);
+      document.getElementById('setupScreen').classList.remove('open');
+      launchIframe(cleanUrl, cleanKey);
     }
 
-    function copyPhoneTransferLink() {
-      const cleanUrl = normalizeExecUrl(document.getElementById('inpUrl').value);
-      const cleanKey = String(document.getElementById('inpKey').value || '').trim();
+    function copyPhoneSetupLink() {
+      const cleanUrl = normalizeExecUrl(document.getElementById('execUrlInp').value);
+      const cleanKey = String(document.getElementById('accessKeyInp').value || '').trim();
       if (!cleanUrl || !cleanKey) {
-        showSetupError('Fill in both the /exec URL and Access Key above first.');
+        showSetupError('Enter both the /exec URL and Access Key first.');
         return;
       }
       const base = location.origin + location.pathname;
-      const magic = `${base}#url=${encodeURIComponent(cleanUrl)}&key=${encodeURIComponent(cleanKey)}`;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(magic).then(() => {
-          alert('Setup link copied! Open it once in Chrome on your S23 Ultra and it will save locally and clear the URL.');
-        });
-      } else {
-        prompt('Copy this one-time setup link to open on your phone:', magic);
-      }
+      const setupLink = `${base}#url=${encodeURIComponent(cleanUrl)}&key=${encodeURIComponent(cleanKey)}`;
+      navigator.clipboard.writeText(setupLink)
+        .then(() => alert('Phone setup link copied! Open it on your S23 Ultra to pair in one tap.'))
+        .catch(() => prompt('Copy this setup link:', setupLink));
     }
 
-    function launchSavedSession(forceReload) {
-      let savedUrl = '', savedKey = '';
-      try {
-        savedUrl = normalizeExecUrl(localStorage.getItem(LS_URL_KEY) || '');
-        savedKey = String(localStorage.getItem(LS_ACCESS_KEY) || '').trim();
-        if (savedUrl) localStorage.setItem(LS_URL_KEY, savedUrl);
-      } catch (_) {}
+    function buildTargetIframeSrc(execUrl, key) {
+      const params = new URLSearchParams();
+      params.set('key', key);
+      params.set('embed', '1');
 
-      if (!savedUrl || !savedKey) {
+      // Forward PC multi-window / deep-link parameters straight into Command Center
+      const outerSearch = new URLSearchParams(window.location.search);
+      DEEP_LINK_PARAMS.forEach(p => {
+        const val = outerSearch.get(p);
+        if (val !== null && val !== '') params.set(p, val);
+      });
+
+      return `${execUrl}?${params.toString()}`;
+    }
+
+    // ============================================================
+    // S23 ULTRA IN-APP BACK GESTURE BRIDGE (popstate <-> postMessage)
+    // ============================================================
+    let backTrapArmed = false;
+    let allowNextRealExit = false;
+    let pendingBackTimer = null;
+    let lastUnansweredBackMs = 0;
+
+    function armOuterBackTrap() {
+      if (allowNextRealExit) return;
+      try {
+        if (!history.state || !history.state.t7PwaTrap) {
+          history.pushState({ t7PwaTrap: true, ts: Date.now() }, '');
+        }
+        backTrapArmed = true;
+      } catch (_) {}
+    }
+
+    // Re-verify trap when user taps inside the cross-origin iframe (fires outer window blur)
+    window.addEventListener('blur', () => {
+      if (!allowNextRealExit && !backTrapArmed) armOuterBackTrap();
+    });
+
+    window.addEventListener('popstate', () => {
+      if (allowNextRealExit) return;
+
+      const setupOpen = document.getElementById('setupScreen').classList.contains('open');
+      if (setupOpen && readFirstStorage(URL_KEYS) && readFirstStorage(AUTH_KEYS)) {
+        document.getElementById('setupScreen').classList.remove('open');
+        armOuterBackTrap();
+        return;
+      }
+
+      const frame = document.getElementById('appFrame');
+      if (frame && frame.contentWindow && frame.classList.contains('ready')) {
+        // Re-push trap immediately so Android doesn't close the PWA while iframe unwinds
+        try { history.pushState({ t7PwaTrap: true, ts: Date.now() }, ''); } catch (_) {}
+
+        if (pendingBackTimer) clearTimeout(pendingBackTimer);
+        frame.contentWindow.postMessage({ type: 'T7_BACK_PRESS' }, '*');
+
+        // Fallback safety net if iframe never responds (e.g., offline error screen)
+        pendingBackTimer = setTimeout(() => {
+          const now = Date.now();
+          if (now - lastUnansweredBackMs < 2400) {
+            allowNextRealExit = true;
+            history.back();
+          } else {
+            lastUnansweredBackMs = now;
+          }
+        }, 650);
+      }
+    });
+
+    window.addEventListener('message', ev => {
+      const d = ev && ev.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'T7_BACK_HANDLED') {
+        if (pendingBackTimer) { clearTimeout(pendingBackTimer); pendingBackTimer = null; }
+        lastUnansweredBackMs = 0;
+        armOuterBackTrap();
+      } else if (d.type === 'T7_ALLOW_EXIT') {
+        if (pendingBackTimer) { clearTimeout(pendingBackTimer); pendingBackTimer = null; }
+        allowNextRealExit = true;
+        try { history.go(-2); } catch (_) {}
+      }
+    });
+
+    function launchIframe(execUrl, key) {
+      const frame = document.getElementById('appFrame');
+      document.getElementById('bootSplash').classList.remove('hidden');
+      frame.src = buildTargetIframeSrc(execUrl, key);
+      armOuterBackTrap();
+    }
+
+    function onAppFrameLoaded() {
+      const frame = document.getElementById('appFrame');
+      if (!frame.src || frame.src === 'about:blank') return;
+      frame.classList.add('ready');
+      setTimeout(() => {
+        document.getElementById('bootSplash').classList.add('hidden');
+      }, 350);
+      armOuterBackTrap();
+    }
+
+    (function boot() {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+
+      // Support #url=...&key=... one-tap pairing links, then scrub hash from address bar
+      if (location.hash && location.hash.length > 5) {
+        const hp = new URLSearchParams(location.hash.slice(1));
+        const hUrl = normalizeExecUrl(hp.get('url') || '');
+        const hKey = String(hp.get('key') || '').trim();
+        if (hUrl && hKey) {
+          writeStorageAll(URL_KEYS, hUrl);
+          writeStorageAll(AUTH_KEYS, hKey);
+          try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
+        }
+      }
+
+      const qs = new URLSearchParams(location.search);
+      const savedUrl = normalizeExecUrl(readFirstStorage(URL_KEYS));
+      const savedKey = readFirstStorage(AUTH_KEYS);
+
+      if (qs.get('setup') === '1' || !savedUrl || !savedKey) {
         openSetupScreen();
         return;
       }
 
-      document.getElementById('setupWrap').style.display = 'none';
-      document.getElementById('frameWrap').style.display = 'block';
-
-      if (!frameLoadedOnce || forceReload) {
-        const splash = document.getElementById('splash');
-        splash.style.opacity = '1';
-        splash.style.display = 'flex';
-        document.getElementById('splashMsg').textContent = 'Connecting to live workspace...';
-
-        frameLoadedFlag = false;
-        let minTimeDone = false;
-        clearTimeout(bootMinSplashTimer);
-        bootMinSplashTimer = setTimeout(() => {
-          minTimeDone = true;
-          if (frameLoadedFlag) hideSplashSmooth();
-        }, 1200);
-        window.__checkSplashDone = () => {
-          if (minTimeDone && frameLoadedFlag) hideSplashSmooth();
-        };
-
-        const frame = document.getElementById('appFrame');
-        frame.credentialless = true;
-        frame.src = `${savedUrl}?key=${encodeURIComponent(savedKey)}&embed=1`;
-        frameLoadedOnce = true;
-      }
-    }
-
-    function onAppFrameLoad() {
-      const frame = document.getElementById('appFrame');
-      if (!frame.getAttribute('src')) return;
-      frameLoadedFlag = true;
-      if (typeof window.__checkSplashDone === 'function') window.__checkSplashDone();
-    }
-
-    function hideSplashSmooth() {
-      const splash = document.getElementById('splash');
-      splash.style.opacity = '0';
-      setTimeout(() => { splash.style.display = 'none'; }, 220);
-    }
-
-    function reloadAppFrame() {
-      launchSavedSession(true);
-    }
-
-    function onLogoFilePicked(ev) {
-      const file = ev.target.files && ev.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = e => {
-        const img = new Image();
-        img.onload = () => {
-          loadedLogoImg = img;
-          document.getElementById('iconOutRow').style.display = 'flex';
-          renderIconCanvases();
-        };
-        img.src = e.target.result;
-      };
-      reader.readAsDataURL(file);
-    }
-
-    function drawSingleIconCanvas(canvasId, size) {
-      if (!loadedLogoImg) return;
-      const cv = document.getElementById(canvasId);
-      const ctx = cv.getContext('2d');
-      const mode = document.getElementById('iconBgMode').value;
-
-      ctx.clearRect(0, 0, size, size);
-      ctx.fillStyle = mode === 'white' ? '#ffffff' : '#0f172a';
-      ctx.fillRect(0, 0, size, size);
-
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(0, Math.round(size * 0.92), size, Math.round(size * 0.08));
-
-      const pad = Math.round(size * 0.14);
-      const boxW = size - pad * 2;
-      const boxH = size - pad * 2 - Math.round(size * 0.04);
-
-      if (mode === 'navy_card') {
-        const r = Math.round(size * 0.08);
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.roundRect(pad, pad, boxW, boxH, r);
-        ctx.fill();
+      // Dynamic tab title on PC multi-window pop-outs
+      if (qs.get('job')) {
+        document.title = `${qs.get('builder') === '1' ? 'Estimate' : 'Job'} ${qs.get('job')} · T7`;
+      } else if (qs.get('view')) {
+        document.title = `${qs.get('view').toUpperCase()} · T7 Command`;
       }
 
-      const innerPad = mode === 'navy_card' ? Math.round(size * 0.05) : 0;
-      const maxW = boxW - innerPad * 2;
-      const maxH = boxH - innerPad * 2;
-      const scale = Math.min(maxW / loadedLogoImg.width, maxH / loadedLogoImg.height);
-      const drawW = loadedLogoImg.width * scale;
-      const drawH = loadedLogoImg.height * scale;
-      const dx = pad + innerPad + (maxW - drawW) / 2;
-      const dy = pad + innerPad + (maxH - drawH) / 2;
-
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(loadedLogoImg, dx, dy, drawW, drawH);
-    }
-
-    function renderIconCanvases() {
-      drawSingleIconCanvas('cv192', 192);
-      drawSingleIconCanvas('cv512', 512);
-    }
-
-    function downloadIcon(size) {
-      const cv = document.getElementById('cv' + size);
-      const a = document.createElement('a');
-      a.href = cv.toDataURL('image/png');
-      a.download = `icon-${size}.png`;
-      a.click();
-    }
-
-    checkHashImport();
-    if (new URLSearchParams(location.search).get('setup') === '1') {
-      openSetupScreen();
-    } else {
-      launchSavedSession(false);
-    }
+      launchIframe(savedUrl, savedKey);
+    })();
   </script>
 </body>
 </html>
