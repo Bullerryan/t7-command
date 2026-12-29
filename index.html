@@ -92,13 +92,13 @@
     <div class="splash-mark">T7</div>
     <div style="font-weight:800;font-size:15px">T7 Command Center</div>
     <div class="splash-ring"></div>
-    <div id="bootSubText" style="font-size:11.5px;color:#94a3b8">Connecting securely… (v1.7.3)</div>
+    <div id="bootSubText" style="font-size:11.5px;color:#94a3b8">Connecting securely… (v1.8.0)</div>
     <button class="splash-gear" onclick="openSetupScreen()">⚙️ Connection Settings</button>
   </div>
 
   <div id="setupScreen">
     <div class="setup-card">
-      <div class="ver-pill">T7 CONSTRUCTION · S23 ULTRA &amp; PC PWA (V1.7.3)</div>
+      <div class="ver-pill">T7 CONSTRUCTION · S23 ULTRA &amp; PC PWA (V1.8.0)</div>
       <h2 style="margin:0 0 6px;font-size:19px">Connect T7 Command Center</h2>
       <p style="margin:0 0 10px;font-size:12.5px;color:#94a3b8;line-height:1.45">
         Your Web App <code>/exec</code> URL and <code>CC_ACCESS_KEY</code> stay saved locally on this device (never stored on GitHub).
@@ -120,14 +120,28 @@
   <iframe
     id="appFrame"
     credentialless
-    allow="clipboard-read *; clipboard-write *; fullscreen *"
+    allow="microphone *; screen-wake-lock *; clipboard-read *; clipboard-write *; fullscreen *"
     onload="onAppFrameLoaded()">
   </iframe>
 
   <script>
+    const PWA_VERSION = '1.8.0';
     const URL_KEYS = ['t7cc_exec_url', 'T7CC_EXEC_URL', 't7_exec_url'];
     const AUTH_KEYS = ['t7cc_access_key', 'T7CC_ACCESS_KEY', 'T7CC_DEVICE_KEY', 't7_access_key'];
     const DEEP_LINK_PARAMS = ['view', 'job', 'tab', 'full', 'builder', 'safe', 'dropPhotos'];
+
+    // Direct reference to inner userHtmlFrame WindowProxy captured via postMessage handshake
+    let innerClientWin = null;
+
+    function postToClient(payload) {
+      if (innerClientWin) {
+        try { innerClientWin.postMessage(payload, '*'); return; } catch (_) {}
+      }
+      const frame = document.getElementById('appFrame');
+      if (frame && frame.contentWindow) {
+        try { frame.contentWindow.postMessage(payload, '*'); } catch (_) {}
+      }
+    }
 
     function readFirstStorage(keys) {
       for (let i = 0; i < keys.length; i++) {
@@ -202,19 +216,383 @@
       const params = new URLSearchParams();
       params.set('key', key);
       params.set('embed', '1');
-
-      // Forward PC multi-window / deep-link parameters straight into Command Center
       const outerSearch = new URLSearchParams(window.location.search);
       DEEP_LINK_PARAMS.forEach(p => {
         const val = outerSearch.get(p);
         if (val !== null && val !== '') params.set(p, val);
       });
-
       return `${execUrl}?${params.toString()}`;
     }
 
     // ============================================================
-    // S23 ULTRA IN-APP BACK GESTURE BRIDGE (popstate <-> postMessage)
+    // 1. TOP-LEVEL INDEXEDDB OFFLINE BASEMENT QUEUE
+    // ============================================================
+    const IDB_NAME = 't7_pwa_offline_materials_v1';
+    const IDB_STORE = 'recordings';
+
+    function openOfflineDb() {
+      return new Promise((resolve, reject) => {
+        try {
+          const req = indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = e => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(IDB_STORE)) {
+              db.createObjectStore(IDB_STORE, { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = e => resolve(e.target.result);
+          req.onerror = () => reject(req.error);
+        } catch (err) { reject(err); }
+      });
+    }
+
+    async function idbGetAll() {
+      try {
+        const db = await openOfflineDb();
+        return await new Promise((res, rej) => {
+          const req = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).getAll();
+          req.onsuccess = () => res(req.result || []);
+          req.onerror = () => rej(req.error);
+        });
+      } catch (_) { return []; }
+    }
+
+    async function idbPutRecord(record) {
+      if (!record || !record.id) return 0;
+      try {
+        const db = await openOfflineDb();
+        await new Promise((res, rej) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(record);
+          tx.oncomplete = () => res(true);
+          tx.onerror = () => rej(tx.error);
+        });
+      } catch (_) {}
+      return (await idbGetAll()).length;
+    }
+
+    async function idbDeleteRecord(id) {
+      if (!id) return 0;
+      try {
+        const db = await openOfflineDb();
+        await new Promise(res => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete(id);
+          tx.oncomplete = () => res(true);
+          tx.onerror = () => res(false);
+        });
+      } catch (_) {}
+      return (await idbGetAll()).length;
+    }
+
+    window.addEventListener('online', async () => {
+      const items = await idbGetAll();
+      if (items.length > 0) {
+        postToClient({ type: 'T7_OFFLINE_QUEUE_ITEMS', items });
+      }
+    });
+
+    // ============================================================
+    // 2. TOP-LEVEL WAKE LOCK + MICROPHONE + VAD SILENCE CHUNKER
+    // ============================================================
+    let activeWakeLock = null;
+
+    async function setScreenWakeLock(enable) {
+      try {
+        if (enable && 'wakeLock' in navigator) {
+          if (!activeWakeLock) {
+            activeWakeLock = await navigator.wakeLock.request('screen');
+            activeWakeLock.addEventListener('release', () => { activeWakeLock = null; });
+          }
+        } else if (!enable && activeWakeLock) {
+          await activeWakeLock.release();
+          activeWakeLock = null;
+        }
+      } catch (_) {}
+    }
+
+    const MIC = {
+      active: false,
+      sessionId: '',
+      mode: 'record',       // 'record' | 'live'
+      paused: false,
+      silenceGapMs: 1500,
+      stream: null,
+      audioCtx: null,
+      analyser: null,
+      recorder: null,
+      chunks: [],
+      mimeType: '',
+      rafId: 0,
+      hadSpeech: false,
+      lastSpeechMs: 0,
+      sliceStartMs: 0
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && MIC.active) {
+        setScreenWakeLock(true);
+      }
+    });
+
+    function chooseRecorderMime() {
+      if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+      const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      return types.find(t => MediaRecorder.isTypeSupported(t)) || '';
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const rd = new FileReader();
+        rd.onload = e => {
+          const s = String(e.target.result || '');
+          resolve(s.includes(',') ? s.split(',')[1] : '');
+        };
+        rd.onerror = () => reject(new Error('Blob encode failed'));
+        rd.readAsDataURL(blob);
+      });
+    }
+
+    function teardownMicSession() {
+      cancelAnimationFrame(MIC.rafId);
+      MIC.active = false;
+      MIC.paused = false;
+      try {
+        if (MIC.recorder && MIC.recorder.state !== 'inactive') {
+          MIC.recorder.ondataavailable = null;
+          MIC.recorder.onstop = null;
+          MIC.recorder.stop();
+        }
+      } catch (_) {}
+      MIC.recorder = null;
+      MIC.chunks = [];
+      if (MIC.stream) {
+        MIC.stream.getTracks().forEach(t => t.stop());
+        MIC.stream = null;
+      }
+      if (MIC.audioCtx) {
+        try { MIC.audioCtx.close(); } catch (_) {}
+        MIC.audioCtx = null;
+      }
+      MIC.analyser = null;
+      setScreenWakeLock(false);
+    }
+
+    function spawnRecorderSlice() {
+      if (!MIC.stream) return null;
+      const localChunks = [];
+      const rec = MIC.mimeType
+        ? new MediaRecorder(MIC.stream, { mimeType: MIC.mimeType })
+        : new MediaRecorder(MIC.stream);
+      rec.ondataavailable = e => {
+        if (e.data && e.data.size > 0) localChunks.push(e.data);
+      };
+      rec.__localChunks = localChunks;
+      MIC.hadSpeech = false;
+      MIC.sliceStartMs = Date.now();
+      MIC.lastSpeechMs = Date.now();
+      rec.start();
+      return rec;
+    }
+
+    function flushLiveSlice(isFinal) {
+      const oldRec = MIC.recorder;
+      const hadSpeech = MIC.hadSpeech;
+      const sid = MIC.sessionId;
+      const cleanMime = (MIC.mimeType || 'audio/webm').split(';')[0];
+
+      // Start next slice immediately before encoding so zero words are clipped
+      if (!isFinal && MIC.active && !MIC.paused && MIC.stream) {
+        MIC.recorder = spawnRecorderSlice();
+      } else {
+        MIC.recorder = null;
+      }
+
+      if (!oldRec || oldRec.state === 'inactive') {
+        if (isFinal) {
+          postToClient({ type: 'T7_MIC_UTT_CHUNK', sessionId: sid, audioBase64: '', mimeType: cleanMime, isFinal: true });
+          teardownMicSession();
+        }
+        return;
+      }
+
+      oldRec.onstop = async () => {
+        const chunks = oldRec.__localChunks || [];
+        const blob = chunks.length ? new Blob(chunks, { type: cleanMime }) : null;
+        if (blob && blob.size >= 800 && hadSpeech) {
+          try {
+            const b64 = await blobToBase64(blob);
+            postToClient({ type: 'T7_MIC_UTT_CHUNK', sessionId: sid, audioBase64: b64, mimeType: cleanMime, isFinal: Boolean(isFinal) });
+          } catch (_) {
+            if (isFinal) postToClient({ type: 'T7_MIC_UTT_CHUNK', sessionId: sid, audioBase64: '', mimeType: cleanMime, isFinal: true });
+          }
+        } else if (isFinal) {
+          postToClient({ type: 'T7_MIC_UTT_CHUNK', sessionId: sid, audioBase64: '', mimeType: cleanMime, isFinal: true });
+        }
+        if (isFinal) teardownMicSession();
+      };
+
+      try { oldRec.stop(); } catch (_) {
+        if (isFinal) teardownMicSession();
+      }
+    }
+
+    async function startPwaMicSession(opts) {
+      teardownMicSession();
+      const sid = String(opts.sessionId || '');
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        postToClient({ type: 'T7_MIC_STATE', sessionId: sid, status: 'error', error: 'Browser microphone API unavailable.' });
+        return;
+      }
+
+      try {
+        await setScreenWakeLock(true);
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+
+        MIC.active = true;
+        MIC.sessionId = sid;
+        MIC.mode = opts.mode === 'live' ? 'live' : 'record';
+        MIC.paused = false;
+        MIC.silenceGapMs = Math.max(900, Number(opts.silenceGapMs) || 1500);
+        MIC.stream = stream;
+        MIC.mimeType = chooseRecorderMime();
+
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          MIC.audioCtx = new AC();
+          if (MIC.audioCtx.state === 'suspended') {
+            try { await MIC.audioCtx.resume(); } catch (_) {}
+          }
+          const src = MIC.audioCtx.createMediaStreamSource(stream);
+          MIC.analyser = MIC.audioCtx.createAnalyser();
+          MIC.analyser.fftSize = 256;
+          src.connect(MIC.analyser);
+        }
+
+        MIC.recorder = spawnRecorderSlice();
+        postToClient({ type: 'T7_MIC_STATE', sessionId: sid, status: 'recording' });
+        runMicMeterAndVadLoop();
+      } catch (err) {
+        teardownMicSession();
+        postToClient({
+          type: 'T7_MIC_STATE',
+          sessionId: sid,
+          status: 'error',
+          error: (err && err.message) ? err.message : 'Microphone permission denied.'
+        });
+      }
+    }
+
+    function runMicMeterAndVadLoop() {
+      cancelAnimationFrame(MIC.rafId);
+      const buf = MIC.analyser ? new Uint8Array(MIC.analyser.frequencyBinCount) : null;
+      let lastLevelPostMs = 0;
+
+      const loop = () => {
+        if (!MIC.active || !MIC.stream) return;
+        const now = Date.now();
+
+        if (MIC.analyser && buf && !MIC.paused) {
+          MIC.analyser.getByteFrequencyData(buf);
+          let sum = 0, peak = 0;
+          const bars = [];
+          const step = Math.max(1, Math.floor(buf.length / 12));
+          for (let i = 0; i < 12; i++) {
+            const v = buf[Math.min(buf.length - 1, i * step)] / 255;
+            bars.push(Math.round(v * 100) / 100);
+            sum += v;
+            if (v > peak) peak = v;
+          }
+          const avg = sum / 12;
+
+          if (now - lastLevelPostMs >= 70) {
+            lastLevelPostMs = now;
+            postToClient({ type: 'T7_MIC_LEVEL', sessionId: MIC.sessionId, level: Math.round(avg * 100) / 100, bars });
+          }
+
+          if (MIC.mode === 'live') {
+            const isSpeaking = avg > 0.08 || peak > 0.24;
+            if (isSpeaking) {
+              MIC.hadSpeech = true;
+              MIC.lastSpeechMs = now;
+              // Safety cap: stream continuous non-stop monologues every 18s
+              if ((now - MIC.sliceStartMs) >= 18000) {
+                flushLiveSlice(false);
+              }
+            } else if (MIC.hadSpeech && (now - MIC.lastSpeechMs) >= MIC.silenceGapMs && (now - MIC.sliceStartMs) >= 1200) {
+              flushLiveSlice(false);
+            }
+          }
+        }
+
+        MIC.rafId = requestAnimationFrame(loop);
+      };
+      MIC.rafId = requestAnimationFrame(loop);
+    }
+
+    function pausePwaMicSession(sid) {
+      if (!MIC.active || MIC.sessionId !== sid || MIC.paused) return;
+      if (MIC.mode === 'live') {
+        MIC.paused = true;
+        if (MIC.hadSpeech) flushLiveSlice(false);
+        else if (MIC.recorder && MIC.recorder.state === 'recording') {
+          try { MIC.recorder.pause(); } catch (_) {}
+        }
+      } else if (MIC.recorder && MIC.recorder.state === 'recording') {
+        MIC.paused = true;
+        try { MIC.recorder.pause(); } catch (_) {}
+      }
+      postToClient({ type: 'T7_MIC_STATE', sessionId: sid, status: 'paused' });
+    }
+
+    function resumePwaMicSession(sid) {
+      if (!MIC.active || MIC.sessionId !== sid || !MIC.paused) return;
+      MIC.paused = false;
+      if (MIC.mode === 'live') {
+        if (!MIC.recorder || MIC.recorder.state === 'inactive') {
+          MIC.recorder = spawnRecorderSlice();
+        } else if (MIC.recorder.state === 'paused') {
+          try { MIC.recorder.resume(); } catch (_) {}
+        }
+      } else if (MIC.recorder && MIC.recorder.state === 'paused') {
+        try { MIC.recorder.resume(); } catch (_) {}
+      }
+      postToClient({ type: 'T7_MIC_STATE', sessionId: sid, status: 'recording' });
+    }
+
+    function stopPwaMicSession(sid) {
+      if (!MIC.active || MIC.sessionId !== sid) return;
+      const cleanMime = (MIC.mimeType || 'audio/webm').split(';')[0];
+
+      if (MIC.mode === 'live') {
+        flushLiveSlice(true);
+        return;
+      }
+
+      const rec = MIC.recorder;
+      if (!rec || rec.state === 'inactive') {
+        postToClient({ type: 'T7_MIC_FULL_AUDIO', sessionId: sid, audioBase64: '', mimeType: cleanMime });
+        teardownMicSession();
+        return;
+      }
+
+      rec.onstop = async () => {
+        const chunks = rec.__localChunks || [];
+        const blob = chunks.length ? new Blob(chunks, { type: cleanMime }) : null;
+        let b64 = '';
+        if (blob && blob.size > 400) {
+          try { b64 = await blobToBase64(blob); } catch (_) {}
+        }
+        postToClient({ type: 'T7_MIC_FULL_AUDIO', sessionId: sid, audioBase64: b64, mimeType: cleanMime });
+        teardownMicSession();
+      };
+      try { rec.stop(); } catch (_) { teardownMicSession(); }
+    }
+
+    // ============================================================
+    // 3. S23 ULTRA IN-APP BACK GESTURE & MESSAGE ROUTER
     // ============================================================
     let backTrapArmed = false;
     let allowNextRealExit = false;
@@ -231,7 +609,6 @@
       } catch (_) {}
     }
 
-    // Re-verify trap when user taps inside the cross-origin iframe (fires outer window blur)
     window.addEventListener('blur', () => {
       if (!allowNextRealExit && !backTrapArmed) armOuterBackTrap();
     });
@@ -248,13 +625,10 @@
 
       const frame = document.getElementById('appFrame');
       if (frame && frame.contentWindow && frame.classList.contains('ready')) {
-        // Re-push trap immediately so Android doesn't close the PWA while iframe unwinds
         try { history.pushState({ t7PwaTrap: true, ts: Date.now() }, ''); } catch (_) {}
-
         if (pendingBackTimer) clearTimeout(pendingBackTimer);
-        frame.contentWindow.postMessage({ type: 'T7_BACK_PRESS' }, '*');
+        postToClient({ type: 'T7_BACK_PRESS' });
 
-        // Fallback safety net if iframe never responds (e.g., offline error screen)
         pendingBackTimer = setTimeout(() => {
           const now = Date.now();
           if (now - lastUnansweredBackMs < 2400) {
@@ -267,9 +641,15 @@
       }
     });
 
-    window.addEventListener('message', ev => {
+    window.addEventListener('message', async ev => {
       const d = ev && ev.data;
-      if (!d || typeof d !== 'object') return;
+      if (!d || typeof d !== 'object' || !d.type) return;
+
+      // Capture inner userHtmlFrame WindowProxy on any T7 message
+      if (String(d.type).indexOf('T7_') === 0 && ev.source && ev.source !== window) {
+        innerClientWin = ev.source;
+      }
+
       if (d.type === 'T7_BACK_HANDLED') {
         if (pendingBackTimer) { clearTimeout(pendingBackTimer); pendingBackTimer = null; }
         lastUnansweredBackMs = 0;
@@ -278,6 +658,28 @@
         if (pendingBackTimer) { clearTimeout(pendingBackTimer); pendingBackTimer = null; }
         allowNextRealExit = true;
         try { history.go(-2); } catch (_) {}
+      } else if (d.type === 'T7_PWA_BRIDGE_PING') {
+        const items = await idbGetAll();
+        postToClient({ type: 'T7_PWA_BRIDGE_READY', version: PWA_VERSION, offlineCount: items.length });
+      } else if (d.type === 'T7_MIC_START') {
+        await startPwaMicSession(d);
+      } else if (d.type === 'T7_MIC_PAUSE') {
+        pausePwaMicSession(d.sessionId);
+      } else if (d.type === 'T7_MIC_RESUME') {
+        resumePwaMicSession(d.sessionId);
+      } else if (d.type === 'T7_MIC_STOP') {
+        stopPwaMicSession(d.sessionId);
+      } else if (d.type === 'T7_MIC_CANCEL') {
+        teardownMicSession();
+      } else if (d.type === 'T7_OFFLINE_QUEUE_SAVE') {
+        const cnt = await idbPutRecord(d.record);
+        postToClient({ type: 'T7_OFFLINE_QUEUE_STATUS', count: cnt });
+      } else if (d.type === 'T7_OFFLINE_QUEUE_PULL') {
+        const items = await idbGetAll();
+        postToClient({ type: 'T7_OFFLINE_QUEUE_ITEMS', items });
+      } else if (d.type === 'T7_OFFLINE_QUEUE_ACK') {
+        const cnt = await idbDeleteRecord(d.id);
+        postToClient({ type: 'T7_OFFLINE_QUEUE_STATUS', count: cnt });
       }
     });
 
@@ -303,7 +705,6 @@
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       }
 
-      // Support #url=...&key=... one-tap pairing links, then scrub hash from address bar
       if (location.hash && location.hash.length > 5) {
         const hp = new URLSearchParams(location.hash.slice(1));
         const hUrl = normalizeExecUrl(hp.get('url') || '');
@@ -324,7 +725,6 @@
         return;
       }
 
-      // Dynamic tab title on PC multi-window pop-outs
       if (qs.get('job')) {
         document.title = `${qs.get('builder') === '1' ? 'Estimate' : 'Job'} ${qs.get('job')} · T7`;
       } else if (qs.get('view')) {
