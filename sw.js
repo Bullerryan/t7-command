@@ -1,4 +1,4 @@
-const CACHE_NAME = 't7-cc-shell-v1.7.3';
+const CACHE_NAME = 't7-cc-shell-v1.8.0';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -28,7 +28,6 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for shell updates, falling back to cache when offline
   event.respondWith(
     fetch(event.request)
       .then(resp => {
